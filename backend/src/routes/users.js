@@ -6,6 +6,7 @@ const { validate, createUserRules, updateUserRules, paginationRules } = require(
 
 const router = express.Router();
 const prisma = require('../prisma');
+const { audit } = require('../lib/audit');
 
 const DEFAULT_PASSWORD = 'HaulSync@1234'; // kept for seeding only — always force-change on first login
 
@@ -38,7 +39,7 @@ router.get(
           take: Number(limit),
           select: {
             id: true, name: true, email: true, role: true, phone: true,
-            isActive: true, createdAt: true,
+            isActive: true, createdAt: true, lastLoginAt: true,
             company: { select: { id: true, name: true } },
           },
           orderBy: { createdAt: 'desc' },
@@ -75,6 +76,7 @@ router.post(
         select: { id: true, name: true, email: true, role: true, isActive: true, createdAt: true },
       });
 
+      audit(req, 'CREATE', 'user', user.id, { email: user.email, role: user.role });
       res.status(201).json(user);
     } catch (err) {
       next(err);
@@ -106,6 +108,7 @@ router.put(
         data: { name, phone, role, isActive, companyId },
         select: { id: true, name: true, email: true, role: true, isActive: true },
       });
+      audit(req, 'UPDATE', 'user', user.id, { role, isActive });
       res.json(user);
     } catch (err) {
       next(err);
@@ -125,6 +128,7 @@ router.delete(
         return res.status(400).json({ message: 'Cannot deactivate your own account' });
       }
       await prisma.user.update({ where: { id: req.params.id }, data: { isActive: false } });
+      audit(req, 'DEACTIVATE', 'user', req.params.id);
       res.json({ message: 'User deactivated' });
     } catch (err) {
       next(err);

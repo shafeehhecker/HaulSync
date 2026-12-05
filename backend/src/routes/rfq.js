@@ -5,6 +5,14 @@ const { validate, createRFQRules, submitQuoteRules, paginationRules } = require(
 
 const router = express.Router();
 const prisma = require('../prisma');
+const { publish } = require('../lib/events');
+
+const ctx = (req) => ({ actor: req.user, ip: req.ip, apiKey: req.apiKey });
+const rfqData = (r) => ({
+  rfqId: r.id, rfqNumber: r.rfqNumber, title: r.title, status: r.status,
+  originCity: r.originCity, destCity: r.destCity, vehicleType: r.vehicleType,
+  loadingDate: r.loadingDate, createdById: r.createdById,
+});
 
 function generateRFQNumber() {
   return `RFQ-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
@@ -108,6 +116,7 @@ router.post(
           status: 'OPEN',
         },
       });
+      publish('rfq.created', rfqData(rfq), ctx(req));
       res.status(201).json(rfq);
     } catch (err) { next(err); }
   }
@@ -130,7 +139,8 @@ router.post(
       }
 
       const rfq = await prisma.rFQ.findUnique({ where: { id: req.params.id } });
-      if (!rfq || rfq.status !== 'OPEN') {
+      // Multiple transporters may bid: an RFQ stays quotable while OPEN or QUOTED.
+      if (!rfq || !['OPEN', 'QUOTED'].includes(rfq.status) || (rfq.expiresAt && rfq.expiresAt < new Date())) {
         return res.status(400).json({ message: 'RFQ is not open for quoting' });
       }
 
@@ -153,6 +163,11 @@ router.post(
       });
 
       await prisma.rFQ.update({ where: { id: req.params.id }, data: { status: 'QUOTED' } });
+      const transporter = await prisma.company.findUnique({ where: { id: transporterId }, select: { name: true } });
+      publish('rfq.quote_submitted', {
+        ...rfqData(rfq), quoteId: quote.id, amount: quote.amount, currency: quote.currency,
+        transporterId, transporterName: transporter?.name,
+      }, ctx(req));
       res.status(201).json(quote);
     } catch (err) { next(err); }
   }
@@ -167,12 +182,15 @@ router.post(
     try {
       const [rfq, quote] = await Promise.all([
         prisma.rFQ.findUnique({ where: { id: req.params.id } }),
-        prisma.quote.findUnique({ where: { id: req.params.quoteId } }),
+        prisma.quote.findUnique({ where: { id: req.params.quoteId }, include: { transporter: { select: { name: true } } } }),
       ]);
 
       if (!rfq) return res.status(404).json({ message: 'RFQ not found' });
       if (!quote || quote.rfqId !== rfq.id) {
         return res.status(400).json({ message: 'Invalid quote for this RFQ' });
+      }
+      if (['AWARDED', 'CANCELLED'].includes(rfq.status)) {
+        return res.status(409).json({ message: `RFQ is already ${rfq.status.toLowerCase()}` });
       }
 
       await prisma.$transaction([
@@ -184,6 +202,10 @@ router.post(
         }),
       ]);
 
+      publish('rfq.awarded', {
+        ...rfqData(rfq), status: 'AWARDED', quoteId: quote.id, amount: quote.amount, currency: quote.currency,
+        transporterId: quote.transporterId, transporterName: quote.transporter?.name,
+      }, ctx(req));
       res.json({ message: 'Quote awarded successfully' });
     } catch (err) { next(err); }
   }
@@ -206,7 +228,7 @@ router.put(
           ...(weight !== undefined && { weight: Number(weight) }),
           ...(loadingDate !== undefined && { loadingDate: new Date(loadingDate) }),
           ...(deliveryDate !== undefined && { deliveryDate: new Date(deliveryDate) }),
-          ...(notes !== undefined && { notes }),
+          ...(notes !== undefined && { description: notes }),
         },
       });
       res.json(rfq);
@@ -221,7 +243,8 @@ router.delete(
   authorize('SUPER_ADMIN', 'ADMIN', 'MANAGER'),
   async (req, res, next) => {
     try {
-      await prisma.rFQ.update({ where: { id: req.params.id }, data: { status: 'CANCELLED' } });
+      const rfq = await prisma.rFQ.update({ where: { id: req.params.id }, data: { status: 'CANCELLED' } });
+      publish('rfq.cancelled', rfqData(rfq), ctx(req));
       res.json({ message: 'RFQ cancelled' });
     } catch (err) { next(err); }
   }

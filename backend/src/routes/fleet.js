@@ -4,7 +4,15 @@ const { authenticate, authorize } = require('../middleware/auth');
 const { validate, createVehicleRules, paginationRules } = require('../middleware/validators');
 
 const router = express.Router();
+
+const DOC_FIELDS = ['insuranceExpiry', 'pucExpiry', 'fitnessExpiry', 'permitExpiry'];
+const toDate = (v) => (v ? new Date(v) : null);
+
+function docData(body) {
+  return Object.fromEntries(DOC_FIELDS.filter((f) => body[f] !== undefined).map((f) => [f, toDate(body[f])]));
+}
 const prisma = require('../prisma');
+const { audit } = require('../lib/audit');
 
 router.get('/', authenticate, paginationRules, validate, async (req, res, next) => {
   try {
@@ -51,10 +59,19 @@ router.post(
   async (req, res, next) => {
     try {
       // Whitelist fields
-      const { registrationNo, type, make, model, year, capacity, companyId } = req.body;
+      const { registrationNo, type, make, model, year, capacity, companyId, bodyType, gpsDeviceId } = req.body;
       const vehicle = await prisma.vehicle.create({
-        data: { registrationNo, type, make, model, year: year ? Number(year) : null, capacity, companyId },
+        data: {
+          registrationNo: String(registrationNo).toUpperCase().replace(/\s+/g, ''),
+          type, make, model, bodyType,
+          year: year ? Number(year) : null,
+          capacity: Number(capacity) || 0,
+          companyId: companyId || null,
+          gpsDeviceId: gpsDeviceId || null,
+          ...docData(req.body),
+        },
       });
+      audit(req, 'CREATE', 'vehicle', vehicle.id, { registrationNo: vehicle.registrationNo });
       res.status(201).json(vehicle);
     } catch (err) { next(err); }
   }
@@ -62,7 +79,7 @@ router.post(
 
 router.put('/:id', authenticate, authorize('SUPER_ADMIN', 'ADMIN', 'MANAGER'), async (req, res, next) => {
   try {
-    const { type, make, model, year, capacity, isActive } = req.body;
+    const { type, make, model, year, capacity, isActive, bodyType, gpsDeviceId, companyId } = req.body;
     const vehicle = await prisma.vehicle.update({
       where: { id: req.params.id },
       data: {
@@ -70,10 +87,15 @@ router.put('/:id', authenticate, authorize('SUPER_ADMIN', 'ADMIN', 'MANAGER'), a
         ...(make !== undefined && { make }),
         ...(model !== undefined && { model }),
         ...(year !== undefined && { year: Number(year) }),
-        ...(capacity !== undefined && { capacity }),
+        ...(capacity !== undefined && { capacity: Number(capacity) }),
         ...(isActive !== undefined && { isActive }),
+        ...(bodyType !== undefined && { bodyType }),
+        ...(gpsDeviceId !== undefined && { gpsDeviceId: gpsDeviceId || null }),
+        ...(companyId !== undefined && { companyId: companyId || null }),
+        ...docData(req.body),
       },
     });
+    audit(req, 'UPDATE', 'vehicle', vehicle.id);
     res.json(vehicle);
   } catch (err) { next(err); }
 });

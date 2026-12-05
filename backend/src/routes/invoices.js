@@ -5,6 +5,15 @@ const { validate, createInvoiceRules, paginationRules } = require('../middleware
 
 const router = express.Router();
 const prisma = require('../prisma');
+const { publish } = require('../lib/events');
+
+const INVOICE_STATUSES = ['PENDING', 'SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'DISPUTED', 'PAID', 'CANCELLED'];
+const ctx = (req) => ({ actor: req.user, ip: req.ip, apiKey: req.apiKey });
+const invoiceData = (i) => ({
+  invoiceId: i.id, invoiceNumber: i.invoiceNumber, shipmentId: i.shipmentId, companyId: i.companyId,
+  freightAmount: i.freightAmount, gstAmount: i.gstAmount, totalAmount: i.totalAmount,
+  currency: i.currency, status: i.status, invoiceDate: i.invoiceDate, dueDate: i.dueDate,
+});
 
 function generateInvoiceNumber() {
   return `INV-${new Date().getFullYear()}-${Date.now().toString().slice(-6)}`;
@@ -60,6 +69,7 @@ router.post(
           notes,
         },
       });
+      publish('invoice.created', invoiceData(invoice), ctx(req));
       res.status(201).json(invoice);
     } catch (err) { next(err); }
   }
@@ -69,14 +79,23 @@ router.put('/:id', authenticate, authorize('SUPER_ADMIN', 'ADMIN', 'MANAGER'), a
   try {
     // Whitelist updatable fields
     const { status, paidDate, notes } = req.body;
+    if (status !== undefined && !INVOICE_STATUSES.includes(status)) {
+      return res.status(422).json({ message: 'Invalid invoice status' });
+    }
+    const before = await prisma.invoice.findUnique({ where: { id: req.params.id }, select: { status: true } });
+    if (!before) return res.status(404).json({ message: 'Invoice not found' });
     const invoice = await prisma.invoice.update({
       where: { id: req.params.id },
       data: {
         ...(status !== undefined && { status }),
-        ...(paidDate !== undefined && { paidDate: new Date(paidDate) }),
+        ...(status === 'PAID' && paidDate === undefined && { paidDate: new Date() }),
+        ...(paidDate !== undefined && { paidDate: paidDate ? new Date(paidDate) : null }),
         ...(notes !== undefined && { notes }),
       },
     });
+    if (status && status !== before.status) {
+      publish('invoice.status_changed', { ...invoiceData(invoice), previousStatus: before.status }, ctx(req));
+    }
     res.json(invoice);
   } catch (err) { next(err); }
 });

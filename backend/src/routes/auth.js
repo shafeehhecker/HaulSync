@@ -8,6 +8,7 @@ const { validate, loginRules, changePasswordRules } = require('../middleware/val
 
 const router = express.Router();
 const prisma = require('../prisma');
+const { audit } = require('../lib/audit');
 
 // POST /api/auth/login
 router.post('/login', authLimiter, loginRules, validate, async (req, res, next) => {
@@ -35,6 +36,8 @@ router.post('/login', authLimiter, loginRules, validate, async (req, res, next) 
     );
 
     const { password: _pw, ...safeUser } = user;
+    prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } }).catch(() => {});
+    audit({ user, ip: req.ip }, 'LOGIN', 'user', user.id);
 
     res.json({ token, user: safeUser });
   } catch (err) {
@@ -73,6 +76,7 @@ router.post('/change-password', authenticate, changePasswordRules, validate, asy
 
     const hashed = await bcrypt.hash(newPassword, 12);
     await prisma.user.update({ where: { id: req.user.id }, data: { password: hashed } });
+    audit(req, 'PASSWORD_CHANGED', 'user', req.user.id);
 
     res.json({ message: 'Password changed successfully' });
   } catch (err) {

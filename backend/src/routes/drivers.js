@@ -5,6 +5,7 @@ const { validate, createDriverRules, paginationRules } = require('../middleware/
 
 const router = express.Router();
 const prisma = require('../prisma');
+const { audit } = require('../lib/audit');
 
 router.get('/', authenticate, paginationRules, validate, async (req, res, next) => {
   try {
@@ -56,6 +57,7 @@ router.post(
           emergencyContact: emergencyContact || null,
         },
       });
+      audit(req, 'CREATE', 'driver', driver.id, { name: driver.name });
       res.status(201).json(driver);
     } catch (err) { next(err); }
   }
@@ -63,17 +65,23 @@ router.post(
 
 router.put('/:id', authenticate, authorize('SUPER_ADMIN', 'ADMIN', 'MANAGER'), async (req, res, next) => {
   try {
-    const { name, phone, licenseNo, licenseExpiry, isActive } = req.body;
+    const { name, phone, licenseNo, licenseExpiry, isActive, companyId, address, city, state, emergencyContact } = req.body;
     const driver = await prisma.driver.update({
       where: { id: req.params.id },
       data: {
         ...(name !== undefined && { name }),
         ...(phone !== undefined && { phone }),
         ...(licenseNo !== undefined && { licenseNo }),
-        ...(licenseExpiry !== undefined && { licenseExpiry: new Date(licenseExpiry) }),
+        ...(licenseExpiry !== undefined && { licenseExpiry: licenseExpiry ? new Date(licenseExpiry) : null }),
         ...(isActive !== undefined && { isActive }),
+        ...(companyId !== undefined && { companyId: companyId || null }),
+        ...(address !== undefined && { address }),
+        ...(city !== undefined && { city }),
+        ...(state !== undefined && { state }),
+        ...(emergencyContact !== undefined && { emergencyContact }),
       },
     });
+    audit(req, 'UPDATE', 'driver', driver.id);
     res.json(driver);
   } catch (err) { next(err); }
 });
