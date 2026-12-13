@@ -18,10 +18,20 @@ import UserManagement from './pages/Users/UserManagement';
 import RouteManagement from './pages/Routes/RouteManagement';
 import ReportsPage from './pages/Reports/ReportsPage';
 import SettingsPage from './pages/Settings/SettingsPage';
+import IntegrationsPage from './pages/Integrations/IntegrationsPage';
+import CompliancePage from './pages/Compliance/CompliancePage';
+import AuditLog from './pages/Audit/AuditLog';
+import TrackShipment from './pages/Public/TrackShipment';
 
 function ProtectedRoute({ children }) {
   const { user } = useAuth();
   if (!user) return <Navigate to="/login" replace />;
+  return children;
+}
+
+function AdminRoute({ children }) {
+  const { isAdmin } = useAuth();
+  if (!isAdmin()) return <Navigate to="/" replace />;
   return children;
 }
 
@@ -31,6 +41,7 @@ function AppRoutes() {
   return (
     <Routes>
       <Route path="/login" element={user ? <Navigate to="/" replace /> : <Login />} />
+      <Route path="/track/:token" element={<TrackShipment />} />
       <Route path="/" element={<ProtectedRoute><Layout /></ProtectedRoute>}>
         <Route index element={<Dashboard />} />
         <Route path="rfq" element={<RFQList />} />
@@ -48,6 +59,9 @@ function AppRoutes() {
         <Route path="routes" element={<RouteManagement />} />
         <Route path="reports" element={<ReportsPage />} />
         <Route path="settings" element={<SettingsPage />} />
+        <Route path="compliance" element={<CompliancePage />} />
+        <Route path="integrations" element={<AdminRoute><IntegrationsPage /></AdminRoute>} />
+        <Route path="audit" element={<AdminRoute><AuditLog /></AdminRoute>} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
