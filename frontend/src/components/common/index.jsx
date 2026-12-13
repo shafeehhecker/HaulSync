@@ -26,6 +26,13 @@ export function StatusBadge({ status }) {
     ACCEPTED: 'badge-green',
     REJECTED: 'badge-red',
     WITHDRAWN: 'badge-zinc',
+    // Webhook deliveries / compliance
+    SUCCESS: 'badge-green',
+    FAILED: 'badge-amber',
+    DEAD: 'badge-red',
+    WARNING: 'badge-amber',
+    CRITICAL: 'badge-red',
+    DELAYED: 'badge-red',
   };
 
   return (
@@ -160,4 +167,38 @@ export function SearchInput({ value, onChange, placeholder = 'Search...' }) {
       className="input-field w-64"
     />
   );
+}
+
+// Tabs
+export function Tabs({ tabs, value, onChange }) {
+  return (
+    <div className="flex gap-1 p-1 bg-zinc-900 border border-zinc-800 rounded-lg w-fit">
+      {tabs.map(({ id, label, icon: Icon }) => (
+        <button key={id} onClick={() => onChange(id)}
+          className={`flex items-center gap-2 px-4 py-2 rounded-md text-sm font-medium transition-all ${
+            value === id ? 'bg-amber-500 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'}`}>
+          {Icon && <Icon size={14} />} {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// Alert
+export function Alert({ type = 'error', children }) {
+  if (!children) return null;
+  const styles = {
+    error: 'bg-red-500/10 border-red-500/30 text-red-400',
+    success: 'bg-green-500/10 border-green-500/30 text-green-400',
+    warning: 'bg-amber-500/10 border-amber-500/30 text-amber-300',
+    info: 'bg-blue-500/10 border-blue-500/30 text-blue-300',
+  };
+  return <div className={`p-3 rounded-lg border text-sm ${styles[type]}`}>{children}</div>;
+}
+
+// Error message helper for API errors (incl. express-validator 422 payloads)
+export function apiError(err, fallback = 'Something went wrong') {
+  const d = err?.response?.data;
+  if (d?.errors?.length) return `${d.message}: ${d.errors.map((e) => e.msg).join(', ')}`;
+  return d?.message || err?.message || fallback;
 }
