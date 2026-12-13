@@ -1,9 +1,10 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { Package, Plus } from 'lucide-react';
+import { Package, Plus, AlertTriangle } from 'lucide-react';
 import api from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { PageHeader, Button, StatusBadge, SearchInput, EmptyState, Spinner } from '../../components/common';
+import { ExportButton } from '../../components/common/ImportExport';
 
 const STATUSES = ['', 'PENDING', 'ASSIGNED', 'IN_TRANSIT', 'DELIVERED', 'POD_UPLOADED', 'COMPLETED', 'CANCELLED'];
 
@@ -14,18 +15,19 @@ export default function ShipmentList() {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
+  const [delayed, setDelayed] = useState(false);
   const { canManage } = useAuth();
   const limit = 20;
 
   const load = () => {
     setLoading(true);
-    const params = { page, limit, ...(search && { search }), ...(status && { status }) };
+    const params = { page, limit, ...(search && { search }), ...(status && { status }), ...(delayed && { delayed: 'true' }) };
     api.get('/shipments', { params })
       .then(r => { setShipments(r.data.data); setTotal(r.data.total); })
       .finally(() => setLoading(false));
   };
 
-  useEffect(() => { load(); }, [page, status]);
+  useEffect(() => { load(); }, [page, status, delayed]);
   useEffect(() => { const t = setTimeout(load, 400); return () => clearTimeout(t); }, [search]);
 
   return (
@@ -33,7 +35,12 @@ export default function ShipmentList() {
       <PageHeader
         title="Shipments"
         subtitle={`${total} total shipments`}
-        action={canManage() && <Link to="/shipments/new"><Button><Plus size={16} /> New Shipment</Button></Link>}
+        action={
+          <div className="flex gap-2">
+            <ExportButton entity="shipments" params={status ? { status } : {}} />
+            {canManage() && <Link to="/shipments/new"><Button><Plus size={16} /> New Shipment</Button></Link>}
+          </div>
+        }
       />
 
       <div className="flex flex-wrap items-center gap-3">
@@ -41,6 +48,10 @@ export default function ShipmentList() {
         <select className="input-field w-44" value={status} onChange={e => { setStatus(e.target.value); setPage(1); }}>
           {STATUSES.map(s => <option key={s} value={s}>{s || 'All Statuses'}</option>)}
         </select>
+        <button onClick={() => { setDelayed(d => !d); setPage(1); }}
+          className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm border transition-colors ${delayed ? 'bg-red-500/15 border-red-500/40 text-red-400' : 'border-zinc-700 text-zinc-400 hover:text-zinc-200'}`}>
+          <AlertTriangle size={14} /> Delayed only
+        </button>
       </div>
 
       <div className="card overflow-hidden">
@@ -64,7 +75,10 @@ export default function ShipmentList() {
                 </td></tr>
               ) : shipments.map(s => (
                 <tr key={s.id} className="hover:bg-zinc-900/40 transition-colors">
-                  <td className="px-4 py-3 font-mono text-xs text-amber-400">{s.shipmentNumber}</td>
+                  <td className="px-4 py-3 font-mono text-xs text-amber-400">
+                    {s.shipmentNumber}
+                    {s.externalRef && <span className="block text-zinc-600">{s.externalRef}</span>}
+                  </td>
                   <td className="px-4 py-3 text-zinc-300 text-xs">{s.originCity} → {s.destCity}</td>
                   <td className="px-4 py-3 text-zinc-400 text-xs font-mono">{s.vehicle?.registrationNo || '—'}</td>
                   <td className="px-4 py-3 text-zinc-400 text-xs">{s.driver?.name || '—'}</td>
@@ -72,7 +86,7 @@ export default function ShipmentList() {
                   <td className="px-4 py-3 text-zinc-300 text-xs font-mono">
                     {s.freightAmount ? `₹${s.freightAmount.toLocaleString('en-IN')}` : '—'}
                   </td>
-                  <td className="px-4 py-3"><StatusBadge status={s.status} /></td>
+                  <td className="px-4 py-3"><div className="flex items-center gap-1.5"><StatusBadge status={s.status} />{s.isDelayed && <StatusBadge status="DELAYED" />}</div></td>
                   <td className="px-4 py-3">
                     <Link to={`/shipments/${s.id}`} className="text-xs text-amber-400 hover:text-amber-300">View →</Link>
                   </td>
