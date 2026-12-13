@@ -1,0 +1,129 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "HaulSync Integration API",
+    "version": "1.4.0",
+    "description": "Stable, versioned surface for ERP / WMS / telematics integrations. Authenticate with an API key (X-API-Key header) issued under Integrations → API Keys. Keys are scope-restricted and default-deny. Interactive users may also call these endpoints with a JWT bearer token. Full internal API: docs/API.md."
+  },
+  "servers": [{ "url": "/api/v1" }],
+  "security": [{ "ApiKey": [] }, { "Bearer": [] }],
+  "components": {
+    "securitySchemes": {
+      "ApiKey": { "type": "apiKey", "in": "header", "name": "X-API-Key" },
+      "Bearer": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT" }
+    },
+    "schemas": {
+      "Error": { "type": "object", "properties": { "message": { "type": "string" } } },
+      "ShipmentCreate": {
+        "type": "object",
+        "required": ["originCity", "destCity", "loadingDate"],
+        "properties": {
+          "externalRef": { "type": "string", "description": "Your system's ID. Creating a shipment with an existing externalRef returns the existing shipment (idempotent)." },
+          "shipperCompanyId": { "type": "string" },
+          "originCity": { "type": "string" }, "originState": { "type": "string" },
+          "destCity": { "type": "string" }, "destState": { "type": "string" },
+          "destLatitude": { "type": "number" }, "destLongitude": { "type": "number" },
+          "loadingDate": { "type": "string", "format": "date-time" },
+          "expectedDelivery": { "type": "string", "format": "date-time" },
+          "vehicleId": { "type": "string" }, "driverId": { "type": "string" },
+          "routeId": { "type": "string" }, "goodsTypeId": { "type": "string" },
+          "weight": { "type": "number", "description": "tonnes" },
+          "freightAmount": { "type": "number" },
+          "ewayBillNo": { "type": "string" }, "ewayBillExpiry": { "type": "string", "format": "date-time" },
+          "lrNumber": { "type": "string" }, "notes": { "type": "string" }
+        }
+      },
+      "TrackingEventCreate": {
+        "type": "object",
+        "required": ["eventType"],
+        "properties": {
+          "eventType": { "type": "string", "enum": ["PICKED_UP", "DEPARTED", "IN_TRANSIT", "REACHED_CHECKPOINT", "HALTED", "RESUMED", "DELAYED", "EXCEPTION", "ARRIVED", "REACHED_DESTINATION", "DELIVERED", "GPS_PING"] },
+          "location": { "type": "string" }, "city": { "type": "string" }, "state": { "type": "string" },
+          "latitude": { "type": "number" }, "longitude": { "type": "number" },
+          "recordedAt": { "type": "string", "format": "date-time" },
+          "notes": { "type": "string" }
+        }
+      },
+      "Ping": {
+        "type": "object",
+        "required": ["latitude", "longitude"],
+        "properties": {
+          "registrationNo": { "type": "string", "description": "Vehicle registration (either this or deviceId)" },
+          "deviceId": { "type": "string", "description": "GPS device ID configured on the vehicle" },
+          "latitude": { "type": "number" }, "longitude": { "type": "number" },
+          "speedKmph": { "type": "number" },
+          "recordedAt": { "type": "string", "format": "date-time" },
+          "location": { "type": "string" }, "city": { "type": "string" }, "state": { "type": "string" }
+        }
+      },
+      "WebhookEvent": {
+        "type": "object",
+        "description": "Envelope POSTed to JSON-format webhook endpoints. Verify X-HaulSync-Signature: t=<unix>,v1=<hex HMAC-SHA256(secret, t + '.' + rawBody)>.",
+        "properties": {
+          "id": { "type": "string", "example": "evt_8f1c..." },
+          "type": { "type": "string", "example": "shipment.status_changed" },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "data": { "type": "object" },
+          "actor": { "type": ["object", "null"] }
+        }
+      }
+    }
+  },
+  "paths": {
+    "/shipments": {
+      "get": {
+        "summary": "List shipments", "description": "Scope: shipments:read",
+        "parameters": [
+          { "name": "page", "in": "query", "schema": { "type": "integer" } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "maximum": 200 } },
+          { "name": "status", "in": "query", "schema": { "type": "string" } },
+          { "name": "search", "in": "query", "schema": { "type": "string" } },
+          { "name": "externalRef", "in": "query", "schema": { "type": "string" } },
+          { "name": "delayed", "in": "query", "schema": { "type": "boolean" } }
+        ],
+        "responses": { "200": { "description": "Paginated shipments" } }
+      },
+      "post": {
+        "summary": "Create shipment (idempotent on externalRef)", "description": "Scope: shipments:write",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ShipmentCreate" } } } },
+        "responses": { "201": { "description": "Created" }, "200": { "description": "Already existed (same externalRef)" }, "422": { "description": "Validation failed" } }
+      }
+    },
+    "/shipments/{id}": {
+      "get": { "summary": "Shipment detail incl. tracking timeline", "description": "Scope: shipments:read", "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Shipment" }, "404": { "description": "Not found" } } },
+      "put": { "summary": "Update shipment (status, assignment, ETA, documents)", "description": "Scope: shipments:write", "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Updated" } } }
+    },
+    "/shipments/{id}/tracking": {
+      "post": {
+        "summary": "Add a tracking event", "description": "Scope: tracking:write. Moves shipment status forward where applicable.",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TrackingEventCreate" } } } },
+        "responses": { "201": { "description": "Recorded" } }
+      }
+    },
+    "/integrations/telematics/ping": {
+      "post": {
+        "summary": "Push GPS pings", "description": "Scope: telematics:write. Accepts a single ping or { pings: [...] } (max 500). Updates the vehicle's last position, writes at most one tracking event per shipment every TELEMATICS_EVENT_INTERVAL_MIN minutes, and auto-detects arrival within GEOFENCE_RADIUS_KM of the destination.",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "oneOf": [{ "$ref": "#/components/schemas/Ping" }, { "type": "object", "properties": { "pings": { "type": "array", "items": { "$ref": "#/components/schemas/Ping" } } } }] } } } },
+        "responses": { "202": { "description": "Accepted (see per-ping results)" }, "422": { "description": "All pings rejected" } }
+      }
+    },
+    "/rfq": { "get": { "summary": "List RFQs", "description": "Scope: rfq:read", "responses": { "200": { "description": "Paginated RFQs" } } } },
+    "/fleet": { "get": { "summary": "List vehicles", "description": "Scope: fleet:read", "responses": { "200": { "description": "Paginated vehicles" } } } },
+    "/drivers": { "get": { "summary": "List drivers", "description": "Scope: fleet:read", "responses": { "200": { "description": "Paginated drivers" } } } },
+    "/invoices": { "get": { "summary": "List invoices", "description": "Scope: invoices:read", "responses": { "200": { "description": "Paginated invoices" } } } },
+    "/public/track/{token}": {
+      "get": { "summary": "Public shipment tracking (no auth)", "security": [], "parameters": [{ "name": "token", "in": "path", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Limited shipment view (no prices, no contact details)" }, "404": { "description": "Unknown or revoked link" } } }
+    }
+  },
+  "webhooks": {
+    "event": {
+      "post": {
+        "summary": "HaulSync event delivery",
+        "description": "Headers: X-HaulSync-Event, X-HaulSync-Delivery, X-HaulSync-Signature. Respond 2xx within 10 s; failures retry at 1m, 5m, 30m, 2h, 6h, 12h.",
+        "requestBody": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WebhookEvent" } } } },
+        "responses": { "200": { "description": "Acknowledged" } }
+      }
+    }
+  }
+}
