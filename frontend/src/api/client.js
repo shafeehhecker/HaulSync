@@ -28,7 +28,7 @@ api.interceptors.response.use(
     if (err.response.status === 401) {
       // Only clear auth and redirect once — avoids redirect storm when multiple
       // concurrent requests all get 401 at the same time (common on session expiry)
-      if (!isRedirecting && window.location.pathname !== '/login') {
+      if (!isRedirecting && window.location.pathname !== '/login' && !window.location.pathname.startsWith('/track/')) {
         isRedirecting = true;
         localStorage.removeItem('hs_token');
         localStorage.removeItem('hs_user');
