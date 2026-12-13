@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { Package, Truck, ClipboardList, Receipt, TruckIcon, UserCheck, ArrowRight } from 'lucide-react';
+import { Package, Truck, ClipboardList, Receipt, TruckIcon, UserCheck, ArrowRight, AlertTriangle, ShieldAlert, Timer, IndianRupee } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
 import api from '../api/client';
 import { StatCard, StatusBadge, Spinner } from '../components/common';
@@ -9,13 +9,16 @@ const COLORS = ['#F59E0B', '#60A5FA', '#A78BFA', '#4ADE80', '#F87171', '#94A3B8'
 
 export default function Dashboard() {
   const [data, setData] = useState(null);
+  const [kpis, setKpis] = useState(null);
+  const [compliance, setCompliance] = useState(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    api.get('/analytics/dashboard')
-      .then(r => setData(r.data))
-      .catch(console.error)
-      .finally(() => setLoading(false));
+    Promise.allSettled([
+      api.get('/analytics/dashboard').then(r => setData(r.data)),
+      api.get('/analytics/kpis', { params: { days: 30 } }).then(r => setKpis(r.data)),
+      api.get('/compliance/alerts', { params: { days: 30 } }).then(r => setCompliance(r.data.summary)),
+    ]).finally(() => setLoading(false));
   }, []);
 
   if (loading) return <Spinner />;
@@ -25,6 +28,11 @@ export default function Dashboard() {
   const statusChartData = shipmentsByStatus.map(s => ({ name: s.status.replace('_', ' '), value: s._count }));
 
   const rfqChartData = rfqsByStatus.map(s => ({ name: s.status, value: s._count }));
+
+  const cur = kpis?.current || {};
+  const prev = kpis?.previous || {};
+  const delta = (a, b, unit = '') => (a == null || b == null ? null : `${a - b >= 0 ? '+' : ''}${Math.round((a - b) * 10) / 10}${unit} vs prior 30d`);
+  const pct = (v) => (v == null ? '—' : `${v}%`);
 
   return (
     <div className="space-y-6 animate-fade-in">
@@ -46,7 +54,23 @@ export default function Dashboard() {
         <StatCard label="Fleet Vehicles" value={summary.totalVehicles ?? '—'} icon={TruckIcon} color="amber" />
         <StatCard label="Active Drivers" value={summary.totalDrivers ?? '—'} icon={UserCheck} color="blue" />
         <StatCard label="Pending Invoices" value={summary.pendingInvoices ?? '—'} icon={Receipt} color="red" />
-        <StatCard label="On-Time Rate" value="92%" icon={Package} color="green" delta="+3% vs last month" />
+        <StatCard label="On-Time Delivery" value={pct(summary.onTimeRate)} icon={Timer} color="green"
+          delta={summary.onTimeRate == null ? 'No delivered trips with an ETA yet' : delta(cur.onTimeRate, prev.onTimeRate, ' pts') || 'Last 30 days'} />
+      </div>
+
+      {/* v1.4 — exceptions & KPIs */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 stagger">
+        <Link to="/shipments" className="block">
+          <StatCard label="Delayed Shipments" value={summary.delayedShipments ?? '—'} icon={AlertTriangle} color="red" delta="Past expected delivery" />
+        </Link>
+        <Link to="/compliance" className="block">
+          <StatCard label="Compliance Alerts" value={compliance?.total ?? '—'} icon={ShieldAlert} color="amber"
+            delta={compliance ? `${compliance.expired} expired · ${compliance.critical} due ≤ 7d` : ''} />
+        </Link>
+        <StatCard label="Avg Transit (30d)" value={cur.avgTransitDays != null ? `${cur.avgTransitDays} d` : '—'} icon={Truck} color="blue"
+          delta={delta(cur.avgTransitDays, prev.avgTransitDays, ' d')} />
+        <StatCard label="Freight Spend (30d)" value={cur.freightSpend != null ? `₹${Math.round(cur.freightSpend).toLocaleString('en-IN')}` : '—'} icon={IndianRupee} color="purple"
+          delta={cur.costPerKm != null ? `₹${cur.costPerKm}/km · ₹${cur.costPerTonneKm ?? '—'}/t-km` : ''} />
       </div>
 
       {/* Charts */}
