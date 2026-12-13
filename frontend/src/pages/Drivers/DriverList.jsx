@@ -2,7 +2,15 @@ import { useState, useEffect } from 'react';
 import { UserCheck, Plus, Star } from 'lucide-react';
 import api from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
-import { PageHeader, Button, SearchInput, EmptyState, Spinner, Modal, FormField } from '../../components/common';
+import { PageHeader, Button, SearchInput, EmptyState, Spinner, Modal, FormField, Alert, apiError } from '../../components/common';
+import { ExportButton, ImportButton } from '../../components/common/ImportExport';
+
+function LicenceExpiry({ date }) {
+  if (!date) return <span className="text-zinc-600">—</span>;
+  const days = Math.floor((new Date(date) - new Date()) / 86400000);
+  const cls = days < 0 ? 'text-red-400' : days <= 30 ? 'text-amber-400' : 'text-zinc-400';
+  return <span className={cls}>{new Date(date).toLocaleDateString('en-IN')}{days < 0 ? ' (expired)' : days <= 30 ? ` (${days}d)` : ''}</span>;
+}
 
 export default function DriverList() {
   const [drivers, setDrivers] = useState([]);
@@ -12,7 +20,8 @@ export default function DriverList() {
   const [showModal, setShowModal] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [companies, setCompanies] = useState([]);
-  const [form, setForm] = useState({ name: '', phone: '', licenseNo: '', address: '', city: '', state: '', companyId: '', emergencyContact: '' });
+  const [error, setError] = useState('');
+  const [form, setForm] = useState({ name: '', phone: '', licenseNo: '', licenseExpiry: '', address: '', city: '', state: '', companyId: '', emergencyContact: '' });
   const { canManage } = useAuth();
 
   const load = () => {
@@ -29,19 +38,25 @@ export default function DriverList() {
 
   const handleCreate = async (e) => {
     e.preventDefault();
-    setSubmitting(true);
+    setSubmitting(true); setError('');
     try {
       await api.post('/drivers', form);
       setShowModal(false);
-      setForm({ name: '', phone: '', licenseNo: '', address: '', city: '', state: '', companyId: '', emergencyContact: '' });
+      setForm({ name: '', phone: '', licenseNo: '', licenseExpiry: '', address: '', city: '', state: '', companyId: '', emergencyContact: '' });
       load();
-    } finally { setSubmitting(false); }
+    } catch (err) { setError(apiError(err, 'Failed to add driver')); } finally { setSubmitting(false); }
   };
 
   return (
     <div className="space-y-5 animate-fade-in">
       <PageHeader title="Driver Management" subtitle={`${total} active drivers`}
-        action={canManage() && <Button onClick={() => setShowModal(true)}><Plus size={16} /> Add Driver</Button>} />
+        action={
+          <div className="flex gap-2">
+            <ExportButton entity="drivers" />
+            {canManage() && <ImportButton entity="drivers" onDone={load} />}
+            {canManage() && <Button onClick={() => { setError(''); setShowModal(true); }}><Plus size={16} /> Add Driver</Button>}
+          </div>
+        } />
 
       <SearchInput value={search} onChange={setSearch} placeholder="Search drivers..." />
 
@@ -50,19 +65,20 @@ export default function DriverList() {
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-zinc-800">
-                {['Name', 'Phone', 'License No', 'Location', 'Company', 'Rating', 'Total Trips'].map(h => (
+                {['Name', 'Phone', 'License No', 'Licence Expiry', 'Location', 'Company', 'Rating', 'Total Trips'].map(h => (
                   <th key={h} className="px-4 py-3 text-left text-xs font-semibold text-zinc-500 uppercase tracking-wider">{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-800/60">
-              {loading ? <tr><td colSpan={7}><Spinner /></td></tr>
-                : drivers.length === 0 ? <tr><td colSpan={7}><EmptyState icon={UserCheck} title="No drivers" /></td></tr>
+              {loading ? <tr><td colSpan={8}><Spinner /></td></tr>
+                : drivers.length === 0 ? <tr><td colSpan={8}><EmptyState icon={UserCheck} title="No drivers" /></td></tr>
                 : drivers.map(d => (
                   <tr key={d.id} className="hover:bg-zinc-900/40 transition-colors">
                     <td className="px-4 py-3 text-zinc-200 font-medium">{d.name}</td>
                     <td className="px-4 py-3 text-zinc-400 font-mono text-xs">{d.phone}</td>
                     <td className="px-4 py-3 text-zinc-400 font-mono text-xs">{d.licenseNo}</td>
+                    <td className="px-4 py-3 text-xs"><LicenceExpiry date={d.licenseExpiry} /></td>
                     <td className="px-4 py-3 text-zinc-400 text-xs">{d.city ? `${d.city}, ${d.state}` : '—'}</td>
                     <td className="px-4 py-3 text-zinc-400 text-xs">{d.company?.name || '—'}</td>
                     <td className="px-4 py-3">
@@ -81,10 +97,12 @@ export default function DriverList() {
 
       <Modal open={showModal} onClose={() => setShowModal(false)} title="Add Driver">
         <form onSubmit={handleCreate} className="space-y-4">
+          <Alert>{error}</Alert>
           <div className="grid grid-cols-2 gap-4">
             <FormField label="Full Name" required><input className="input-field" value={form.name} onChange={set('name')} placeholder="Ramesh Kumar" required /></FormField>
             <FormField label="Phone" required><input className="input-field font-mono" value={form.phone} onChange={set('phone')} placeholder="9876543210" required /></FormField>
             <FormField label="License No" required><input className="input-field font-mono" value={form.licenseNo} onChange={set('licenseNo')} placeholder="KA0120210001234" required /></FormField>
+            <FormField label="Licence Expiry"><input type="date" className="input-field" value={form.licenseExpiry} onChange={set('licenseExpiry')} /></FormField>
             <FormField label="Emergency Contact"><input className="input-field font-mono" value={form.emergencyContact} onChange={set('emergencyContact')} placeholder="9876543211" /></FormField>
             <FormField label="City"><input className="input-field" value={form.city} onChange={set('city')} placeholder="Bangalore" /></FormField>
             <FormField label="State"><input className="input-field" value={form.state} onChange={set('state')} placeholder="Karnataka" /></FormField>
