@@ -3,8 +3,11 @@ import { useAuth } from '../../context/AuthContext';
 import {
   LayoutDashboard, ClipboardList, Package, Users, Building2,
   Receipt, BarChart3, Map, LogOut, Zap, TruckIcon, UserCheck,
-  FileBarChart, Settings
+  FileBarChart, Settings, ShieldAlert, Plug, ScrollText
 } from 'lucide-react';
+import { disconnectSocket } from '../../lib/socket';
+
+const APP_VERSION = import.meta.env.VITE_APP_VERSION || '1.4.0';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, exact: true },
@@ -17,17 +20,20 @@ const NAV_ITEMS = [
   { to: '/routes', label: 'Routes', icon: Map },
   { to: '/analytics', label: 'Analytics', icon: BarChart3 },
   { to: '/reports', label: 'Reports', icon: FileBarChart },
+  { to: '/compliance', label: 'Compliance', icon: ShieldAlert },
 ];
 
 const ADMIN_ITEMS = [
   { to: '/users', label: 'Users', icon: Users },
+  { to: '/integrations', label: 'Integrations', icon: Plug },
+  { to: '/audit', label: 'Audit Log', icon: ScrollText },
 ];
 
 export default function Sidebar() {
   const { user, logout, isAdmin } = useAuth();
   const navigate = useNavigate();
 
-  const handleLogout = () => { logout(); navigate('/login'); };
+  const handleLogout = () => { disconnectSocket(); logout(); navigate('/login'); };
 
   const linkClass = ({ isActive }) =>
     `flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-150 group
@@ -45,7 +51,7 @@ export default function Sidebar() {
           </div>
           <div>
             <p className="font-display font-800 text-base text-zinc-100 leading-none">HaulSync</p>
-            <p className="text-xs text-zinc-500 mt-0.5">Logistics OS</p>
+            <p className="text-xs text-zinc-500 mt-0.5">Logistics OS · v{APP_VERSION}</p>
           </div>
         </div>
       </div>
