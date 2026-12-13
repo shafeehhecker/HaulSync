@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../../api/client';
-import { PageHeader, Button, FormField } from '../../components/common';
+import { PageHeader, Button, FormField, apiError } from '../../components/common';
 
 const VEHICLE_TYPES = ['TRUCK', 'TRAILER', 'CONTAINER', 'TANKER', 'REFRIGERATED', 'FLATBED', 'MINI_TRUCK', 'TEMPO'];
 
@@ -19,7 +19,7 @@ export default function CreateShipment() {
     shipperCompanyId: '', vehicleId: '', driverId: '', goodsTypeId: '', routeId: '',
     originCity: '', originState: '', destCity: '', destState: '',
     weight: '', quantity: 1, freightAmount: '', loadingDate: '', expectedDelivery: '',
-    ewayBillNo: '', lrNumber: '', notes: '',
+    ewayBillNo: '', ewayBillExpiry: '', lrNumber: '', externalRef: '', notes: '',
   });
 
   useEffect(() => {
@@ -59,7 +59,7 @@ export default function CreateShipment() {
       });
       navigate(`/shipments/${data.id}`);
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to create shipment');
+      setError(apiError(err, 'Failed to create shipment'));
     } finally { setLoading(false); }
   };
 
@@ -115,7 +115,9 @@ export default function CreateShipment() {
           <FormField label="Loading Date" required><input type="datetime-local" className="input-field" value={form.loadingDate} onChange={set('loadingDate')} required /></FormField>
           <FormField label="Expected Delivery"><input type="datetime-local" className="input-field" value={form.expectedDelivery} onChange={set('expectedDelivery')} /></FormField>
           <FormField label="E-Way Bill No"><input className="input-field font-mono" value={form.ewayBillNo} onChange={set('ewayBillNo')} placeholder="1234ABCDE5678" /></FormField>
+          <FormField label="E-Way Bill Valid Until"><input type="datetime-local" className="input-field" value={form.ewayBillExpiry} onChange={set('ewayBillExpiry')} /></FormField>
           <FormField label="LR Number"><input className="input-field font-mono" value={form.lrNumber} onChange={set('lrNumber')} placeholder="LR/2024/001" /></FormField>
+          <FormField label="External Reference"><input className="input-field font-mono" value={form.externalRef} onChange={set('externalRef')} placeholder="ERP / SAP delivery no. (optional)" /></FormField>
 
           <div className="col-span-2">
             <FormField label="Notes"><textarea className="input-field" rows={2} value={form.notes} onChange={set('notes')} placeholder="Additional instructions..." /></FormField>
