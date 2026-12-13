@@ -3,6 +3,8 @@ const bcrypt = require('bcryptjs');
 
 const prisma = new PrismaClient();
 
+const inDays = (n) => new Date(Date.now() + n * 24 * 60 * 60 * 1000);
+
 async function main() {
   console.log('🌱 Seeding HaulSync database...');
 
@@ -91,32 +93,33 @@ async function main() {
 
   // Seed routes
   const routes = [
-    { name: 'Bangalore → Mumbai', originCity: 'Bangalore', originState: 'Karnataka', destCity: 'Mumbai', destState: 'Maharashtra', distanceKm: 984, estimatedDays: 2 },
-    { name: 'Delhi → Kolkata', originCity: 'Delhi', originState: 'Delhi', destCity: 'Kolkata', destState: 'West Bengal', distanceKm: 1472, estimatedDays: 3 },
-    { name: 'Mumbai → Chennai', originCity: 'Mumbai', originState: 'Maharashtra', destCity: 'Chennai', destState: 'Tamil Nadu', distanceKm: 1338, estimatedDays: 3 },
-    { name: 'Hyderabad → Pune', originCity: 'Hyderabad', originState: 'Telangana', destCity: 'Pune', destState: 'Maharashtra', distanceKm: 560, estimatedDays: 1 },
+    { name: 'Bangalore → Mumbai', originCity: 'Bangalore', originState: 'Karnataka', destCity: 'Mumbai', destState: 'Maharashtra', distanceKm: 984, estimatedDays: 2, destLatitude: 19.076, destLongitude: 72.8777 },
+    { name: 'Delhi → Kolkata', originCity: 'Delhi', originState: 'Delhi', destCity: 'Kolkata', destState: 'West Bengal', distanceKm: 1472, estimatedDays: 3, destLatitude: 22.5726, destLongitude: 88.3639 },
+    { name: 'Mumbai → Chennai', originCity: 'Mumbai', originState: 'Maharashtra', destCity: 'Chennai', destState: 'Tamil Nadu', distanceKm: 1338, estimatedDays: 3, destLatitude: 13.0827, destLongitude: 80.2707 },
+    { name: 'Hyderabad → Pune', originCity: 'Hyderabad', originState: 'Telangana', destCity: 'Pune', destState: 'Maharashtra', distanceKm: 560, estimatedDays: 1, destLatitude: 18.5204, destLongitude: 73.8567 },
   ];
 
   for (const r of routes) {
     await prisma.route.upsert({
       where: { id: `route-${r.originCity.toLowerCase()}-${r.destCity.toLowerCase()}` },
-      update: {},
+      update: { destLatitude: r.destLatitude, destLongitude: r.destLongitude },
       create: { id: `route-${r.originCity.toLowerCase()}-${r.destCity.toLowerCase()}`, ...r },
     });
   }
 
   // Seed vehicles
   const vehicles = [
-    { registrationNo: 'KA01AB1234', type: 'TRUCK', capacity: 10, make: 'Tata', model: 'LPT 1613', companyId: transporter1.id },
-    { registrationNo: 'MH02CD5678', type: 'TRAILER', capacity: 25, make: 'Ashok Leyland', model: 'U-Truck 3118', companyId: transporter1.id },
-    { registrationNo: 'DL03EF9012', type: 'CONTAINER', capacity: 20, make: 'Tata', model: 'Prima 4928', companyId: transporter2.id },
+    // Expiry dates are relative to today so the v1.4 compliance alerts have something to show.
+    { registrationNo: 'KA01AB1234', type: 'TRUCK', capacity: 10, make: 'Tata', model: 'LPT 1613', companyId: transporter1.id, gpsDeviceId: 'GPS-DEMO-001', insuranceExpiry: inDays(180), pucExpiry: inDays(5), fitnessExpiry: inDays(300), permitExpiry: inDays(25) },
+    { registrationNo: 'MH02CD5678', type: 'TRAILER', capacity: 25, make: 'Ashok Leyland', model: 'U-Truck 3118', companyId: transporter1.id, gpsDeviceId: 'GPS-DEMO-002', insuranceExpiry: inDays(-3), pucExpiry: inDays(90), fitnessExpiry: inDays(200), permitExpiry: inDays(365) },
+    { registrationNo: 'DL03EF9012', type: 'CONTAINER', capacity: 20, make: 'Tata', model: 'Prima 4928', companyId: transporter2.id, insuranceExpiry: inDays(400), pucExpiry: inDays(120), fitnessExpiry: inDays(250), permitExpiry: inDays(180) },
   ];
 
   for (const v of vehicles) {
     await prisma.vehicle.upsert({
       where: { registrationNo: v.registrationNo },
       update: {},
-      create: { ...v, insuranceExpiry: new Date('2025-12-31'), pucExpiry: new Date('2025-06-30') },
+      create: v,
     });
   }
 
@@ -131,7 +134,45 @@ async function main() {
     await prisma.driver.upsert({
       where: { phone: d.phone },
       update: {},
-      create: { ...d, licenseExpiry: new Date('2028-01-01') },
+      create: { ...d, licenseExpiry: d.phone === '9500033333' ? inDays(12) : new Date('2028-01-01') },
+    });
+  }
+
+  // Demo shipments (v1.4) — one in transit and running late, one delivered on time.
+  const v1 = await prisma.vehicle.findUnique({ where: { registrationNo: 'KA01AB1234' } });
+  const v3 = await prisma.vehicle.findUnique({ where: { registrationNo: 'DL03EF9012' } });
+  const d1 = await prisma.driver.findUnique({ where: { phone: '9500011111' } });
+  const d3 = await prisma.driver.findUnique({ where: { phone: '9500033333' } });
+  const demoShipments = [
+    {
+      shipmentNumber: 'SHP-DEMO-0001', status: 'IN_TRANSIT', routeId: 'route-bangalore-mumbai',
+      originCity: 'Bangalore', originState: 'Karnataka', destCity: 'Mumbai', destState: 'Maharashtra',
+      vehicleId: v1.id, driverId: d1.id, weight: 8, freightAmount: 42000,
+      loadingDate: inDays(-3), expectedDelivery: inDays(-1), lrNumber: 'LR-10021',
+      events: [
+        { eventType: 'DEPARTED', location: 'Peenya Industrial Area', city: 'Bangalore', state: 'Karnataka', recordedAt: inDays(-3) },
+        { eventType: 'REACHED_CHECKPOINT', location: 'Hubli bypass', city: 'Hubli', state: 'Karnataka', recordedAt: inDays(-2) },
+      ],
+    },
+    {
+      shipmentNumber: 'SHP-DEMO-0002', status: 'DELIVERED', routeId: 'route-delhi-kolkata',
+      originCity: 'Delhi', originState: 'Delhi', destCity: 'Kolkata', destState: 'West Bengal',
+      vehicleId: v3.id, driverId: d3.id, weight: 18, freightAmount: 88000,
+      loadingDate: inDays(-8), expectedDelivery: inDays(-4), actualDelivery: inDays(-5), lrNumber: 'LR-10022',
+      events: [
+        { eventType: 'DEPARTED', location: 'Okhla Phase II', city: 'Delhi', state: 'Delhi', recordedAt: inDays(-8) },
+        { eventType: 'DELIVERED', location: 'Howrah warehouse', city: 'Kolkata', state: 'West Bengal', recordedAt: inDays(-5) },
+      ],
+    },
+  ];
+  for (const { events, ...s } of demoShipments) {
+    const existing = await prisma.shipment.findUnique({ where: { shipmentNumber: s.shipmentNumber } });
+    if (existing) continue;
+    await prisma.shipment.create({
+      data: {
+        ...s, shipperCompanyId: adminCompany.id, createdById: admin.id,
+        trackingEvents: { create: events },
+      },
     });
   }
 
