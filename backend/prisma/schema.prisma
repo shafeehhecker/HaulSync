@@ -40,6 +40,9 @@ model User {
   shipmentsCreated Shipment[]  @relation("CreatedBy")
   quotes          Quote[]
   activityLogs    ActivityLog[]
+  notifications   Notification[]
+  apiKeysCreated  ApiKey[]
+  lastLoginAt     DateTime?
 
   @@map("users")
 }
@@ -111,6 +114,12 @@ model Vehicle {
   companyId       String?
   company         Company?    @relation(fields: [companyId], references: [id])
   isActive        Boolean     @default(true)
+  // v1.4 — telematics / GPS
+  gpsDeviceId     String?     @unique
+  lastLatitude    Float?
+  lastLongitude   Float?
+  lastSpeedKmph   Float?
+  lastPingAt      DateTime?
   createdAt       DateTime    @default(now())
   updatedAt       DateTime    @updatedAt
 
@@ -162,6 +171,8 @@ model Route {
   destState     String
   distanceKm    Float?
   estimatedDays Int?
+  destLatitude  Float?
+  destLongitude Float?
   isActive      Boolean  @default(true)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
@@ -294,6 +305,12 @@ model Shipment {
   ewayBillExpiry  DateTime?
   lrNumber        String?
   notes           String?
+  // v1.4 — public tracking link, external reference, delay flag
+  trackingToken   String?        @unique
+  externalRef     String?
+  isDelayed       Boolean        @default(false)
+  destLatitude    Float?
+  destLongitude   Float?
   createdById     String
   createdBy       User           @relation("CreatedBy", fields: [createdById], references: [id])
   createdAt       DateTime       @default(now())
@@ -303,6 +320,9 @@ model Shipment {
   pods            POD[]
   invoice         Invoice?
 
+  @@index([status])
+  @@index([vehicleId, status])
+  @@index([externalRef])
   @@map("shipments")
 }
 
@@ -317,9 +337,11 @@ model TrackingEvent {
   latitude    Float?
   longitude   Float?
   notes       String?
+  source      String    @default("MANUAL") // MANUAL | TELEMATICS | API | SYSTEM
   recordedAt  DateTime  @default(now())
   createdAt   DateTime  @default(now())
 
+  @@index([shipmentId, recordedAt])
   @@map("tracking_events")
 }
 
@@ -384,7 +406,113 @@ model ActivityLog {
   entity    String
   entityId  String?
   metadata  Json?
+  ipAddress String?
   createdAt DateTime @default(now())
 
+  @@index([entity, entityId])
+  @@index([createdAt])
   @@map("activity_logs")
+}
+
+// ========================
+// v1.4 — INTEGRATIONS
+// ========================
+
+// Machine-to-machine credentials (ERP, WMS, telematics vendors).
+// Only a SHA-256 hash of the key is stored; the plaintext is shown once on creation.
+model ApiKey {
+  id          String    @id @default(uuid())
+  name        String
+  prefix      String    @unique // first chars of the key, shown in UI to identify it
+  keyHash     String    @unique
+  scopes      String[]  // e.g. ["shipments:read", "tracking:write", "telematics:write"]
+  companyId   String?   // optionally bind the key to a company (e.g. a transporter)
+  createdById String
+  createdBy   User      @relation(fields: [createdById], references: [id])
+  lastUsedAt  DateTime?
+  expiresAt   DateTime?
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@map("api_keys")
+}
+
+enum WebhookFormat {
+  JSON   // signed HaulSync event envelope
+  SLACK  // Slack incoming-webhook message
+  TEAMS  // Microsoft Teams incoming-webhook message
+}
+
+model WebhookEndpoint {
+  id          String            @id @default(uuid())
+  name        String
+  url         String
+  secret      String            // HMAC-SHA256 signing secret
+  events      String[]          // subscribed event types, or ["*"]
+  format      WebhookFormat     @default(JSON)
+  isActive    Boolean           @default(true)
+  failureCount Int              @default(0) // consecutive failures; auto-disabled at threshold
+  createdById String?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  deliveries  WebhookDelivery[]
+  @@map("webhook_endpoints")
+}
+
+enum DeliveryStatus {
+  PENDING
+  SUCCESS
+  FAILED   // will retry
+  DEAD     // retries exhausted
+}
+
+model WebhookDelivery {
+  id            String          @id @default(uuid())
+  endpointId    String
+  endpoint      WebhookEndpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  eventId       String
+  eventType     String
+  payload       Json
+  status        DeliveryStatus  @default(PENDING)
+  attempts      Int             @default(0)
+  responseCode  Int?
+  responseBody  String?
+  error         String?
+  nextAttemptAt DateTime        @default(now())
+  deliveredAt   DateTime?
+  createdAt     DateTime        @default(now())
+
+  @@index([status, nextAttemptAt])
+  @@index([endpointId, createdAt])
+  @@map("webhook_deliveries")
+}
+
+// ========================
+// v1.4 — NOTIFICATIONS
+// ========================
+
+enum NotificationSeverity {
+  INFO
+  SUCCESS
+  WARNING
+  CRITICAL
+}
+
+model Notification {
+  id        String               @id @default(uuid())
+  userId    String
+  user      User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      String               // event type, e.g. shipment.delayed, compliance.expiring
+  title     String
+  body      String?
+  link      String?              // in-app route, e.g. /shipments/:id
+  severity  NotificationSeverity @default(INFO)
+  dedupeKey String?              // prevents duplicate alerts for the same condition
+  readAt    DateTime?
+  createdAt DateTime             @default(now())
+
+  @@unique([userId, dedupeKey])
+  @@index([userId, readAt])
+  @@map("notifications")
 }
