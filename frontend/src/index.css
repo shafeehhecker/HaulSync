@@ -78,7 +78,8 @@ body {
   border-radius: 12px;
 }
 
-/* Input */
+/* Input — in the components layer so utilities like w-44 can override width */
+@layer components {
 .input-field {
   background: var(--color-surface-2);
   border: 1px solid var(--color-border);
@@ -96,6 +97,8 @@ body {
   box-shadow: 0 0 0 3px var(--color-accent-dim);
 }
 .input-field::placeholder { color: #52525B; }
+
+}
 
 /* Select */
 select.input-field option { background: var(--color-surface-2); }
